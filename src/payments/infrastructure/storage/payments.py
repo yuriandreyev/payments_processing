@@ -1,3 +1,5 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
@@ -16,7 +18,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from payments.domain.entities import JsonValue, OutboxEvent, Payment
 from payments.domain.enums import Currency, PaymentStatus
-from payments.domain.exceptions import IdempotencyConflict
+from payments.domain.exceptions import IdempotencyConflict, PaymentNotFound
 from payments.infrastructure.storage.base import Base
 from payments.infrastructure.storage.outbox import OutboxRow
 
@@ -126,3 +128,15 @@ class PostgresPaymentStorage:
         async with self._sessions() as session:
             row = await session.get(PaymentRow, payment_id)
             return row.to_domain() if row is not None else None
+
+    @asynccontextmanager
+    async def lock_payment(self, payment_id: UUID) -> AsyncIterator[Payment]:
+        async with self._sessions.begin() as session:
+            row = await session.get(PaymentRow, payment_id, with_for_update=True)
+            if row is None:
+                raise PaymentNotFound(payment_id)
+            payment = row.to_domain()
+            yield payment
+            row.status = payment.status.value
+            row.processed_at = payment.processed_at
+            row.webhook_sent_at = payment.webhook_sent_at

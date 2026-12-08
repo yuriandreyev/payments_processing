@@ -8,3 +8,7 @@ class InvalidPaymentState(ValueError):
 
 class IdempotencyConflict(ValueError):
     pass
+
+
+class PaymentNotFound(LookupError):
+    pass

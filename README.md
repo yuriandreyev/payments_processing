@@ -6,10 +6,10 @@ Set `API_KEY` in your environment or project `.env`, then run:
 
 ```sh
 docker compose up --build -d
-docker compose logs -f api publisher
+docker compose logs -f api publisher consumer
 ```
 
-The API listens on `127.0.0.1:8000` (override with `API_PORT`). A one-shot `migrate` service applies Alembic migrations before either application starts. The publisher also waits for RabbitMQ. Both applications use Compose service names and internal ports. Use `docker compose down` to stop the stack while keeping its volumes.
+The API listens on `127.0.0.1:8000` (override with `API_PORT`). A one-shot `migrate` service applies Alembic migrations before either application starts. The publisher and consumer also wait for RabbitMQ. All three applications use Compose service names and internal ports. Use `docker compose down` to stop the stack while keeping its volumes.
 
 
 ## Local PostgreSQL
@@ -78,3 +78,13 @@ The worker publishes persistent JSON payloads to the durable direct exchange `pa
 | `OUTBOX_RETRY_INTERVAL` | 3 | Seconds before reconnecting after failure |
 
 For publisher integration tests, point `TEST_DATABASE_URL` at the test database and `TEST_RABBITMQ_URL` at a dedicated test broker or virtual host with an empty `payments.new` queue.
+
+## Consume payment events
+
+Compose starts one FastStream consumer. To run it locally with the same database and broker settings as the publisher, run `PYTHONPATH=src uv run python -m event_processor.consumer`.
+
+The handler reads `payments.new` from the `payments` exchange. It expects AMQP type `payments.new`, a UUID message ID, content type `application/json`, and a JSON object containing a UUID `payment_id`. It locks the payment row, checks its current status, and charges only a pending payment. The simulated gateway waits 2–5 seconds and returns success with 90% probability or decline with 10% probability. Both outcomes commit a terminal status and processing timestamp. A crash before commit leaves the payment pending and permits another simulated charge. A real gateway would need provider-side idempotency for that case.
+
+After commit, the handler locks the row in a second transaction. If the webhook is still due, it posts `payment_id`, `status`, `amount`, `currency`, and `processed_at` to the registered URL and records `webhook_sent_at` on a 2xx response. Redelivery resumes from the committed state. A receiver can see the same notification again if it accepts a request and the consumer crashes before recording delivery.
+
+Each delivery gets up to three attempts with waits of one and two seconds. This includes malformed envelopes, unknown payment IDs, and webhook failures. After the third failure the consumer publishes the original body to the durable `payments.new.dlq` queue as a persistent message. It acknowledges the source delivery after RabbitMQ confirms the dead-letter copy. If that transfer fails, the broker requeues the source delivery. A process crash can restart the attempt count.

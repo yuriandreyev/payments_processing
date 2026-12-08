@@ -12,8 +12,7 @@ import pytest
 from aio_pika import DeliveryMode
 from aio_pika.exceptions import DeliveryError
 from pamqp.commands import Basic
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.schema import CreateSchema, DropSchema
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from event_processor.application.ports.broker import Broker
 from event_processor.infra.broker.rabbit import (
@@ -25,37 +24,11 @@ from event_processor.outbox import publish_batch
 from payments.application.ports.storage import OutboxStorage
 from payments.domain.entities import OutboxEvent, Payment
 from payments.domain.enums import Currency
-from payments.infrastructure.storage import Base
 from payments.infrastructure.storage.outbox import OutboxRow, PostgresOutboxStorage
 from payments.infrastructure.storage.payments import PostgresPaymentStorage
 
 pytestmark = pytest.mark.anyio
 type Sessions = async_sessionmaker[AsyncSession]
-
-
-@pytest.fixture
-def anyio_backend() -> str:
-    return "asyncio"
-
-
-@pytest.fixture
-async def sessions() -> AsyncIterator[Sessions]:
-    url = os.getenv("TEST_DATABASE_URL")
-    if not url:
-        pytest.skip("Set TEST_DATABASE_URL for outbox integration tests")
-    schema = "publisher_" + uuid4().hex
-    engine = create_async_engine(
-        url, execution_options={"schema_translate_map": {None: schema}}
-    )
-    async with engine.begin() as connection:
-        await connection.execute(CreateSchema(schema))
-        await connection.run_sync(Base.metadata.create_all)
-    try:
-        yield async_sessionmaker(engine)
-    finally:
-        async with engine.begin() as connection:
-            await connection.execute(DropSchema(schema, cascade=True))
-        await engine.dispose()
 
 
 @pytest.fixture

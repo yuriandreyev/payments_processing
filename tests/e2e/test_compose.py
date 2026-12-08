@@ -8,9 +8,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from payments.infrastructure.storage.outbox import OutboxRow
+from payments.infrastructure.storage.payments import PaymentRow
 
 
-def test_compose_api_and_publisher() -> None:
+def test_compose_api_publisher_and_consumer() -> None:
     """Run against an isolated, already started Compose stack."""
     base_url = os.getenv("TEST_COMPOSE_API_URL")
     if not base_url:
@@ -31,7 +32,7 @@ def test_compose_api_and_publisher() -> None:
         payment_id = UUID(response.json()["payment_id"])
         assert client.get(f"/api/v1/payments/{payment_id}").json()["amount"] == "1.23"
 
-    async def wait_for_publication() -> None:
+    async def wait_for_processing() -> None:
         engine = create_async_engine(os.environ["TEST_COMPOSE_DATABASE_URL"])
         sessions = async_sessionmaker(engine)
         try:
@@ -39,7 +40,11 @@ def test_compose_api_and_publisher() -> None:
                 async with sessions() as session:
                     while (
                         await session.scalar(
-                            select(OutboxRow.published_at).where(
+                            select(PaymentRow.processed_at)
+                            .join(OutboxRow)
+                            .where(
+                                OutboxRow.published_at.is_not(None),
+                                PaymentRow.status.in_(("failed", "succeeded")),
                                 OutboxRow.payment_id == payment_id,
                                 OutboxRow.event_type == "payments.new",
                             )
@@ -50,4 +55,4 @@ def test_compose_api_and_publisher() -> None:
         finally:
             await engine.dispose()
 
-    asyncio.run(wait_for_publication())
+    asyncio.run(wait_for_processing())

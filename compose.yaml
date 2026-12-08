@@ -42,6 +42,18 @@ services:
       rabbitmq:
         condition: service_healthy
 
+  consumer:
+    <<: *app
+    command: ["python", "-m", "event_processor.consumer"]
+    environment:
+      DATABASE_URL: *database-url
+      RABBITMQ_URL: "amqp://${RABBITMQ_DEFAULT_USER:-payments}:${RABBITMQ_DEFAULT_PASS:-local-rabbitmq-placeholder}@rabbitmq:5672/"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+
   postgres:
     image: postgres:17
     environment:
