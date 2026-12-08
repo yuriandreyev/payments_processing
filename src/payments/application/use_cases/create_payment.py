@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from payments.application.ports.storage import PaymentStorage
-from payments.domain.entities import JsonValue, Payment
+from payments.domain.entities import JsonValue, OutboxEvent, Payment
 from payments.domain.enums import Currency
 
 
@@ -27,10 +27,6 @@ class CreatePayment:
             webhook_url=webhook_url,
             metadata=metadata if metadata is not None else {},
         )
-        if await self._storage.try_add(payment):
-            return payment
-
-        existing = await self._storage.get_by_idempotency_key(idempotency_key)
-        if existing is None:
-            raise RuntimeError("Payment disappeared after an idempotency key conflict")
-        return existing
+        return await self._storage.create_with_event(
+            payment, OutboxEvent.payment_created(payment)
+        )

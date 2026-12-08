@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Context, Decimal
@@ -52,3 +54,21 @@ class Payment:
 
         self.status = status
         self.processed_at = datetime.now(UTC)
+
+
+@dataclass(kw_only=True)
+class OutboxEvent:
+    payment_id: UUID
+    event_type: str
+    payload: dict[str, JsonValue]
+    id: UUID = field(default_factory=uuid4)
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    published_at: datetime | None = None
+
+    @classmethod
+    def payment_created(cls, payment: Payment) -> OutboxEvent:
+        return cls(
+            payment_id=payment.id,
+            event_type="payments.new",
+            payload={"payment_id": str(payment.id)},
+        )

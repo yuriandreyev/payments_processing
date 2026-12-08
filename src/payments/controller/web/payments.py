@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import (
     AfterValidator,
     AnyHttpUrl,
@@ -16,7 +16,7 @@ from pydantic import (
 from payments.application.use_cases.create_payment import CreatePayment
 from payments.domain.entities import JsonValue, validate_amount
 from payments.domain.enums import Currency, PaymentStatus
-from payments.domain.exceptions import InvalidPaymentAmount
+from payments.domain.exceptions import IdempotencyConflict, InvalidPaymentAmount
 
 router = APIRouter()
 
@@ -59,14 +59,17 @@ async def create_payment(
     ],
     use_case: Annotated[CreatePayment, Depends(get_create_payment)],
 ) -> PaymentAccepted:
-    payment = await use_case.execute(
-        amount=body.amount,
-        currency=body.currency,
-        description=body.description,
-        metadata=body.metadata,
-        webhook_url=str(body.webhook_url),
-        idempotency_key=idempotency_key,
-    )
+    try:
+        payment = await use_case.execute(
+            amount=body.amount,
+            currency=body.currency,
+            description=body.description,
+            metadata=body.metadata,
+            webhook_url=str(body.webhook_url),
+            idempotency_key=idempotency_key,
+        )
+    except IdempotencyConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return PaymentAccepted(
         payment_id=payment.id, status=payment.status, created_at=payment.created_at
     )

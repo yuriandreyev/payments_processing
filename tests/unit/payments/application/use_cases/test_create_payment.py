@@ -3,7 +3,7 @@ from datetime import UTC
 from decimal import Decimal
 
 from payments.application.use_cases.create_payment import CreatePayment
-from payments.domain.entities import Payment
+from payments.domain.entities import OutboxEvent, Payment
 from payments.domain.enums import Currency, PaymentStatus
 
 
@@ -11,14 +11,9 @@ class RecordingStorage:
     def __init__(self) -> None:
         self.payments: list[Payment] = []
 
-    async def try_add(self, payment: Payment) -> bool:
-        if await self.get_by_idempotency_key(payment.idempotency_key) is not None:
-            return False
+    async def create_with_event(self, payment: Payment, event: OutboxEvent) -> Payment:
         self.payments.append(payment)
-        return True
-
-    async def get_by_idempotency_key(self, key: str) -> Payment | None:
-        return next((p for p in self.payments if p.idempotency_key == key), None)
+        return payment
 
 
 def test_create_payment_stores_and_returns_new_pending_payment() -> None:

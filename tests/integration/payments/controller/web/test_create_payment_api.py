@@ -7,7 +7,8 @@ from fastapi.testclient import TestClient
 
 from bootstrap.main import create_app
 from payments.application.use_cases.create_payment import CreatePayment
-from payments.domain.entities import Payment
+from payments.domain.entities import OutboxEvent, Payment
+from payments.domain.exceptions import IdempotencyConflict
 
 URL = "/api/v1/payments"
 HEADERS = {"X-API-Key": "test-key", "Idempotency-Key": "order-123-payment"}
@@ -23,11 +24,13 @@ class MemoryStorage:
     def __init__(self) -> None:
         self.payments: dict[str, Payment] = {}
 
-    async def try_add(self, payment: Payment) -> bool:
-        return self.payments.setdefault(payment.idempotency_key, payment) is payment
-
-    async def get_by_idempotency_key(self, key: str) -> Payment | None:
-        return self.payments.get(key)
+    async def create_with_event(self, payment: Payment, event: OutboxEvent) -> Payment:
+        existing = self.payments.setdefault(payment.idempotency_key, payment)
+        if existing.amount != payment.amount:
+            raise IdempotencyConflict(
+                "Idempotency key already used for a different payment"
+            )
+        return existing
 
 
 @pytest.fixture
@@ -130,4 +133,12 @@ def test_fractional_json_number_requires_decimal_string(client: TestClient) -> N
     assert (
         client.post(URL, json={**BODY, "amount": 1.25}, headers=HEADERS).status_code
         == 422
+    )
+
+
+def test_reused_key_with_changed_request_returns_conflict(client: TestClient) -> None:
+    assert client.post(URL, json=BODY, headers=HEADERS).status_code == 202
+    assert (
+        client.post(URL, json={**BODY, "amount": "1.00"}, headers=HEADERS).status_code
+        == 409
     )

@@ -46,4 +46,4 @@ curl -i http://127.0.0.1:8000/api/v1/payments \
   -d '{"amount":"125.50","currency":"RUB","description":"Demo payment","metadata":{"order_id":"123"},"webhook_url":"http://webhook-receiver:8080/webhook"}'
 ```
 
-A successful request returns HTTP 202 with `payment_id`, `status`, and `created_at`. A retry with the same key returns the stored payment. Idempotency keys accept up to 255 characters and must contain a non-whitespace character. Use a webhook URL reachable from the consumer container.
+A successful request returns HTTP 202 with `payment_id`, `status`, and `created_at`. A matching retry returns the stored payment. Reusing a key with different request fields returns HTTP 409. Each new payment commits together with one `payments.new` outbox event. Idempotency keys accept up to 255 characters and must contain a non-whitespace character. Use a webhook URL reachable from the consumer container.

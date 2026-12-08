@@ -1,11 +1,9 @@
 from typing import Protocol
 
-from payments.domain.entities import Payment
+from payments.domain.entities import OutboxEvent, Payment
 
 
 class PaymentStorage(Protocol):
-    async def try_add(self, payment: Payment) -> bool:
-        """Return False when the idempotency key already exists."""
+    async def create_with_event(self, payment: Payment, event: OutboxEvent) -> Payment:
+        """Commit a new payment and event, or return the matching stored payment."""
         ...
-
-    async def get_by_idempotency_key(self, key: str) -> Payment | None: ...

@@ -4,3 +4,7 @@ class InvalidPaymentAmount(ValueError):
 
 class InvalidPaymentState(ValueError):
     pass
+
+
+class IdempotencyConflict(ValueError):
+    pass
