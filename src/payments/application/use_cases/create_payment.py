@@ -1,10 +1,12 @@
 from decimal import Decimal
 
+from payments.application.ports.storage import PaymentStorage
 from payments.domain.entities import JsonValue, Payment
 from payments.domain.enums import Currency
 
 
-def create_payment(
+async def create_payment(
+    storage: PaymentStorage,
     *,
     amount: Decimal,
     currency: Currency,
@@ -13,7 +15,7 @@ def create_payment(
     webhook_url: str,
     metadata: dict[str, JsonValue] | None = None,
 ) -> Payment:
-    return Payment(
+    payment = Payment(
         amount=amount,
         currency=currency,
         description=description,
@@ -21,3 +23,5 @@ def create_payment(
         webhook_url=webhook_url,
         metadata=metadata if metadata is not None else {},
     )
+    await storage.add(payment)
+    return payment
