@@ -29,3 +29,17 @@ COMPOSE_PROJECT_NAME=payments-test make db-down
 ```
 
 The PostgreSQL integration test runs when `TEST_DATABASE_URL` is set.
+
+## Create a payment
+
+Set `API_KEY` and `DATABASE_URL` in the server environment, apply the migration with `make migrate`, then start the API with `make run-api`. Interactive documentation and the OpenAPI schema are disabled.
+
+```sh
+curl -i http://127.0.0.1:8000/api/v1/payments \
+  -H "X-API-Key: $API_KEY" \
+  -H 'Idempotency-Key: order-123-payment' \
+  -H 'Content-Type: application/json' \
+  -d '{"amount":"125.50","currency":"RUB","description":"Demo payment","metadata":{"order_id":"123"},"webhook_url":"http://webhook-receiver:8080/webhook"}'
+```
+
+A successful request returns HTTP 202 with `payment_id`, `status`, and `created_at`. A retry with the same key returns the stored payment. Idempotency keys accept up to 255 characters and must contain a non-whitespace character. Use a webhook URL reachable from the consumer container.
