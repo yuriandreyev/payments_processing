@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import Context, Decimal
 from uuid import UUID, uuid4
 
 from payments.domain.enums import Currency, PaymentStatus
@@ -9,6 +9,17 @@ from payments.domain.exceptions import InvalidPaymentAmount, InvalidPaymentState
 type JsonValue = (
     None | bool | int | float | str | list[JsonValue] | dict[str, JsonValue]
 )
+
+
+def validate_amount(amount: Decimal) -> Decimal:
+    if not amount.is_finite() or not 0 < amount <= Decimal("9999999999999999.99"):
+        raise InvalidPaymentAmount(
+            "Payment amount must be positive and fit NUMERIC(18, 2)"
+        )
+    cents = amount.quantize(Decimal("0.01"), context=Context(prec=18))
+    if cents != amount:
+        raise InvalidPaymentAmount("Payment amount must be an exact number of cents")
+    return cents
 
 
 @dataclass(kw_only=True)
@@ -24,9 +35,10 @@ class Payment:
     status: PaymentStatus = PaymentStatus.PENDING
     processed_at: datetime | None = None
 
+    webhook_sent_at: datetime | None = None
+
     def __post_init__(self) -> None:
-        if not self.amount.is_finite() or self.amount <= 0:
-            raise InvalidPaymentAmount("Payment amount must be finite and positive")
+        self.amount = validate_amount(self.amount)
         if (self.status is PaymentStatus.PENDING) != (self.processed_at is None):
             raise InvalidPaymentState(
                 "Only processed payments have a processing timestamp"

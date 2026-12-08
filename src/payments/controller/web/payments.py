@@ -4,17 +4,36 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Request
-from pydantic import AnyHttpUrl, BaseModel, Field, StringConstraints
+from pydantic import (
+    AfterValidator,
+    AnyHttpUrl,
+    BaseModel,
+    BeforeValidator,
+    Field,
+    StringConstraints,
+)
 
 from payments.application.use_cases.create_payment import CreatePayment
-from payments.domain.entities import JsonValue
+from payments.domain.entities import JsonValue, validate_amount
 from payments.domain.enums import Currency, PaymentStatus
+from payments.domain.exceptions import InvalidPaymentAmount
 
 router = APIRouter()
 
 
+def exact_amount_input(value: object) -> object:
+    if isinstance(value, float):
+        raise InvalidPaymentAmount("Send fractional amounts as decimal strings")
+    return value
+
+
 class CreatePaymentBody(BaseModel):
-    amount: Annotated[Decimal, Field(gt=0, allow_inf_nan=False)]
+    amount: Annotated[
+        Decimal,
+        Field(gt=0, allow_inf_nan=False),
+        AfterValidator(validate_amount),
+        BeforeValidator(exact_amount_input),
+    ]
     currency: Currency
     description: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     metadata: dict[str, JsonValue] = Field(default_factory=dict)

@@ -34,6 +34,8 @@ All API requests, including requests without a body, require a valid `X-API-Key`
 
 ## Create a payment
 
+Send fractional amounts as decimal strings, for example `"125.50"`. Amounts must be positive, fit `NUMERIC(18, 2)`, and represent an exact number of cents.
+
 Set `API_KEY` and `DATABASE_URL` in the server environment, apply the migration with `make migrate`, then start the API with `make run-api`. Interactive documentation and the OpenAPI schema are disabled.
 
 ```sh

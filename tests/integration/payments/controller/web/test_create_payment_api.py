@@ -65,6 +65,8 @@ def test_requires_api_key(client: TestClient, headers: dict[str, str]) -> None:
     "field,value",
     [
         ("amount", "NaN"),
+        ("amount", "10000000000000000"),
+        ("amount", "1.001"),
         ("amount", "0"),
         ("amount", "-1"),
         ("currency", "GBP"),
@@ -122,3 +124,10 @@ def test_other_routes_inherit_request_requirements(
     client: TestClient, headers: dict[str, str], expected: int
 ) -> None:
     assert client.get("/test-route", headers=headers).status_code == expected
+
+
+def test_fractional_json_number_requires_decimal_string(client: TestClient) -> None:
+    assert (
+        client.post(URL, json={**BODY, "amount": 1.25}, headers=HEADERS).status_code
+        == 422
+    )

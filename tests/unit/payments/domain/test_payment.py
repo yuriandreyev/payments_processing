@@ -33,7 +33,9 @@ def test_payment_accepts_nested_metadata(payment: Payment) -> None:
     assert payment.metadata == {"order": {"items": ["sku-1", 2]}}
 
 
-@pytest.mark.parametrize("amount", ["0", "-1", "Infinity", "NaN"])
+@pytest.mark.parametrize(
+    "amount", ["0", "-1", "Infinity", "NaN", "1.001", "10000000000000000", "0.001"]
+)
 def test_payment_rejects_invalid_amount(payment: Payment, amount: str) -> None:
     with pytest.raises(InvalidPaymentAmount):
         replace(payment, amount=Decimal(amount))

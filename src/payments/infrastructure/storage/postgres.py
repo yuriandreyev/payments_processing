@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import DateTime, Numeric, Text, select
+from sqlalchemy import CheckConstraint, DateTime, Numeric, String, Text, select
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -18,14 +18,31 @@ class Base(DeclarativeBase):
 class PaymentRow(Base):
     __tablename__ = "payments"
 
+    __table_args__ = (
+        CheckConstraint(
+            "amount > 0 AND amount <= 9999999999999999.99",
+            name="payments_amount_positive",
+        ),
+        CheckConstraint(
+            "currency IN ('RUB', 'USD', 'EUR')", name="payments_currency_allowed"
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'succeeded', 'failed')",
+            name="payments_status_allowed",
+        ),
+    )
+
     id: Mapped[UUID] = mapped_column(primary_key=True)
-    amount: Mapped[Decimal] = mapped_column(Numeric)
-    currency: Mapped[str] = mapped_column(Text)
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    currency: Mapped[str] = mapped_column(String(3))
     description: Mapped[str] = mapped_column(Text)
-    payment_metadata: Mapped[dict[str, JsonValue]] = mapped_column("metadata", JSONB)
+    metadata_: Mapped[dict[str, JsonValue]] = mapped_column(
+        "metadata", JSONB, server_default="{}"
+    )
     status: Mapped[str] = mapped_column(Text)
-    idempotency_key: Mapped[str] = mapped_column(Text, unique=True)
+    idempotency_key: Mapped[str] = mapped_column(String(255), unique=True)
     webhook_url: Mapped[str] = mapped_column(Text)
+    webhook_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -42,10 +59,11 @@ class PostgresPaymentStorage:
                 amount=payment.amount,
                 currency=payment.currency.value,
                 description=payment.description,
-                payment_metadata=payment.metadata,
+                metadata_=payment.metadata,
                 status=payment.status.value,
                 idempotency_key=payment.idempotency_key,
                 webhook_url=payment.webhook_url,
+                webhook_sent_at=payment.webhook_sent_at,
                 created_at=payment.created_at,
                 processed_at=payment.processed_at,
             )
@@ -67,10 +85,11 @@ class PostgresPaymentStorage:
             amount=row.amount,
             currency=Currency(row.currency),
             description=row.description,
-            metadata=row.payment_metadata,
+            metadata=row.metadata_,
             status=PaymentStatus(row.status),
             idempotency_key=row.idempotency_key,
             webhook_url=row.webhook_url,
+            webhook_sent_at=row.webhook_sent_at,
             created_at=row.created_at,
             processed_at=row.processed_at,
         )

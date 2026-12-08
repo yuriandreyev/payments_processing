@@ -52,7 +52,7 @@ async def test_create_payment_commits_a_pending_row(
 ) -> None:
     use_case = CreatePayment(PostgresPaymentStorage(sessions))
     payment = await use_case.execute(
-        amount=Decimal("12.3456789"),
+        amount=Decimal("9999999999999999.99"),
         currency=Currency.EUR,
         description="Order payment",
         idempotency_key=payment_key,
@@ -69,9 +69,10 @@ async def test_create_payment_commits_a_pending_row(
     assert row.description == payment.description
     assert row.idempotency_key == payment_key
     assert row.webhook_url == payment.webhook_url
-    assert row.payment_metadata == payment.metadata
+    assert row.metadata_ == payment.metadata
     assert row.status == PaymentStatus.PENDING.value
     assert row.created_at == payment.created_at
+    assert row.webhook_sent_at is None
     assert row.processed_at is None
 
 
@@ -110,3 +111,25 @@ async def test_concurrent_creates_return_the_same_payment(
     first, second = await asyncio.gather(create_order_payment(), create_order_payment())
 
     assert first == second
+
+
+async def test_database_defaults_metadata_to_empty_object(
+    sessions: async_sessionmaker[AsyncSession], payment_key: str
+) -> None:
+    from datetime import UTC, datetime
+
+    row = PaymentRow(
+        id=uuid4(),
+        amount=Decimal("0.01"),
+        currency="USD",
+        description="Test",
+        status="pending",
+        idempotency_key=payment_key,
+        webhook_url="https://example.com",
+        created_at=datetime.now(UTC),
+    )
+    async with sessions.begin() as session:
+        session.add(row)
+        await session.flush()
+        await session.refresh(row)
+        assert row.metadata_ == {}
