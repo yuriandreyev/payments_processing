@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from payments.application.use_cases.create_payment import CreatePayment
+from payments.application.use_cases.get_payment import GetPayment
 from payments.controller.web.payments import router
 from payments.infrastructure.storage.postgres import PostgresPaymentStorage
 
@@ -26,9 +27,9 @@ def create_app() -> FastAPI:
             await engine.dispose()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.create_payment = CreatePayment(
-        PostgresPaymentStorage(async_sessionmaker(engine))
-    )
+    storage = PostgresPaymentStorage(async_sessionmaker(engine))
+    app.state.create_payment = CreatePayment(storage)
+    app.state.get_payment = GetPayment(storage)
 
     @app.middleware("http")
     async def validate_request(

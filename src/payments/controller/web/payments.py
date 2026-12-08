@@ -14,6 +14,7 @@ from pydantic import (
 )
 
 from payments.application.use_cases.create_payment import CreatePayment
+from payments.application.use_cases.get_payment import GetPayment
 from payments.domain.entities import JsonValue, validate_amount
 from payments.domain.enums import Currency, PaymentStatus
 from payments.domain.exceptions import IdempotencyConflict, InvalidPaymentAmount
@@ -73,3 +74,29 @@ async def create_payment(
     return PaymentAccepted(
         payment_id=payment.id, status=payment.status, created_at=payment.created_at
     )
+
+
+class PaymentDetails(PaymentAccepted):
+    payment_id: UUID = Field(validation_alias="id")
+    amount: Decimal
+    currency: Currency
+    description: str
+    metadata: dict[str, JsonValue]
+    idempotency_key: str
+    webhook_url: str
+    processed_at: datetime | None
+    webhook_sent_at: datetime | None
+
+
+def get_payment_reader(request: Request) -> GetPayment:
+    return request.app.state.get_payment
+
+
+@router.get("/api/v1/payments/{payment_id}")
+async def get_payment(
+    payment_id: UUID, use_case: Annotated[GetPayment, Depends(get_payment_reader)]
+) -> PaymentDetails:
+    payment = await use_case.execute(payment_id)
+    if payment is None:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    return PaymentDetails.model_validate(payment, from_attributes=True)

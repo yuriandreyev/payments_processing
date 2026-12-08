@@ -57,6 +57,21 @@ class PaymentRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    def to_domain(self) -> Payment:
+        return Payment(
+            id=self.id,
+            amount=self.amount,
+            currency=Currency(self.currency),
+            description=self.description,
+            metadata=self.metadata_,
+            status=PaymentStatus(self.status),
+            idempotency_key=self.idempotency_key,
+            webhook_url=self.webhook_url,
+            webhook_sent_at=self.webhook_sent_at,
+            created_at=self.created_at,
+            processed_at=self.processed_at,
+        )
+
 
 class OutboxRow(Base):
     __tablename__ = "outbox"
@@ -131,16 +146,9 @@ class PostgresPaymentStorage:
                 raise IdempotencyConflict(
                     "Idempotency key already used for a different payment"
                 )
-            return Payment(
-                id=row.id,
-                amount=row.amount,
-                currency=Currency(row.currency),
-                description=row.description,
-                metadata=row.metadata_,
-                status=PaymentStatus(row.status),
-                idempotency_key=row.idempotency_key,
-                webhook_url=row.webhook_url,
-                webhook_sent_at=row.webhook_sent_at,
-                created_at=row.created_at,
-                processed_at=row.processed_at,
-            )
+            return row.to_domain()
+
+    async def get_by_id(self, payment_id: UUID) -> Payment | None:
+        async with self._sessions() as session:
+            row = await session.get(PaymentRow, payment_id)
+            return row.to_domain() if row is not None else None

@@ -47,3 +47,7 @@ curl -i http://127.0.0.1:8000/api/v1/payments \
 ```
 
 A successful request returns HTTP 202 with `payment_id`, `status`, and `created_at`. A matching retry returns the stored payment. Reusing a key with different request fields returns HTTP 409. Each new payment commits together with one `payments.new` outbox event. Idempotency keys accept up to 255 characters and must contain a non-whitespace character. Use a webhook URL reachable from the consumer container.
+
+## Get a payment
+
+Send `GET /api/v1/payments/{payment_id}` with `X-API-Key` and `Content-Type: application/json`. The response includes the payment details and timestamps. Amounts in payment responses and webhook payloads use decimal strings with two fractional digits, for example `"125.50"`. Unknown payment IDs return HTTP 404 and malformed UUIDs return HTTP 422.
