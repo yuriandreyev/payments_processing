@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+from contextlib import AbstractAsyncContextManager
 from typing import Protocol
 from uuid import UUID
 
@@ -12,3 +14,11 @@ class PaymentStorage(Protocol):
 
 class PaymentReader(Protocol):
     async def get_by_id(self, payment_id: UUID) -> Payment | None: ...
+
+
+class OutboxStorage(Protocol):
+    def claim_batch(
+        self, limit: int
+    ) -> AbstractAsyncContextManager[Sequence[OutboxEvent]]:
+        """Lock pending events and mark the batch published on successful exit."""
+        ...

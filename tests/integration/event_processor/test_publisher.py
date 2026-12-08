@@ -16,13 +16,12 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 
 from event_processor.outbox import publish_batch
 from event_processor.rabbit import QUEUE, PublishNotConfirmed, RabbitPublisher
+from payments.application.ports.storage import OutboxStorage
 from payments.domain.entities import OutboxEvent, Payment
 from payments.domain.enums import Currency
-from payments.infrastructure.storage.postgres import (
-    Base,
-    OutboxRow,
-    PostgresPaymentStorage,
-)
+from payments.infrastructure.storage import Base
+from payments.infrastructure.storage.outbox import OutboxRow, PostgresOutboxStorage
+from payments.infrastructure.storage.payments import PostgresPaymentStorage
 
 pytestmark = pytest.mark.anyio
 type Sessions = async_sessionmaker[AsyncSession]
@@ -51,6 +50,11 @@ async def sessions() -> AsyncIterator[Sessions]:
         async with engine.begin() as connection:
             await connection.execute(DropSchema(schema, cascade=True))
         await engine.dispose()
+
+
+@pytest.fixture
+def outbox(sessions: Sessions) -> PostgresOutboxStorage:
+    return PostgresOutboxStorage(sessions)
 
 
 @pytest.fixture
@@ -88,16 +92,16 @@ async def publication_time(sessions: Sessions, event_id: UUID) -> datetime | Non
 
 
 async def test_confirmed_publish_replays_after_crash_with_same_id(
-    sessions: Sessions, event_id: UUID, rabbit: RabbitPublisher
+    sessions: Sessions, outbox: OutboxStorage, event_id: UUID, rabbit: RabbitPublisher
 ) -> None:
-    async def crash_after_confirm(event: OutboxRow) -> None:
+    async def crash_after_confirm(event: OutboxEvent) -> None:
         await rabbit.publish(event)
         raise RuntimeError("simulated crash")
 
     with pytest.raises(RuntimeError, match="simulated crash"):
-        await publish_batch(sessions, crash_after_confirm, 1, 3)
+        await publish_batch(outbox, crash_after_confirm, 1, 3)
     assert await publication_time(sessions, event_id) is None
-    assert await publish_batch(sessions, rabbit.publish, 1, 3) == 1
+    assert await publish_batch(outbox, rabbit.publish, 1, 3) == 1
     assert await publication_time(sessions, event_id) is not None
     queue = await rabbit.broker.declare_queue(QUEUE)
     for _ in range(2):
@@ -111,52 +115,85 @@ async def test_confirmed_publish_replays_after_crash_with_same_id(
 
 
 async def test_unroutable_return_rolls_back(
-    sessions: Sessions, event_id: UUID, rabbit: RabbitPublisher
+    sessions: Sessions, outbox: OutboxStorage, event_id: UUID, rabbit: RabbitPublisher
 ) -> None:
     async with sessions.begin() as session:
         row = await session.get(OutboxRow, event_id)
         assert row is not None
         row.event_type = "unbound." + uuid4().hex
     with pytest.raises(DeliveryError):
-        await publish_batch(sessions, rabbit.publish, 1, 3)
+        await publish_batch(outbox, rabbit.publish, 1, 3)
     assert await publication_time(sessions, event_id) is None
 
 
 async def test_negative_confirmation_rolls_back(
     sessions: Sessions,
+    outbox: OutboxStorage,
     event_id: UUID,
     rabbit: RabbitPublisher,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(rabbit.broker, "publish", AsyncMock(return_value=Basic.Nack()))
     with pytest.raises(PublishNotConfirmed):
-        await publish_batch(sessions, rabbit.publish, 1, 3)
+        await publish_batch(outbox, rabbit.publish, 1, 3)
     assert await publication_time(sessions, event_id) is None
 
 
-async def test_timeout_rolls_back(sessions: Sessions, event_id: UUID) -> None:
-    async def stalled(event: OutboxRow) -> None:
+async def test_timeout_rolls_back(
+    sessions: Sessions, outbox: OutboxStorage, event_id: UUID
+) -> None:
+    async def stalled(event: OutboxEvent) -> None:
         await asyncio.Event().wait()
 
     with pytest.raises(TimeoutError):
-        await publish_batch(sessions, stalled, 1, 0.05)
+        await publish_batch(outbox, stalled, 1, 0.05)
     assert await publication_time(sessions, event_id) is None
 
 
+async def test_failed_second_publish_leaves_whole_batch_pending(
+    sessions: Sessions, outbox: OutboxStorage, event_id: UUID
+) -> None:
+    payment = Payment(
+        amount=Decimal("2.00"),
+        currency=Currency.USD,
+        description="second order",
+        idempotency_key=str(uuid4()),
+        webhook_url="https://example.com",
+    )
+    second = OutboxEvent.payment_created(payment)
+    await PostgresPaymentStorage(sessions).create_with_event(payment, second)
+    seen: list[UUID] = []
+
+    async def fail_on_second(event: OutboxEvent) -> None:
+        seen.append(event.id)
+        if event.id == second.id:
+            raise RuntimeError("second publish failed")
+
+    with pytest.raises(RuntimeError, match="second publish failed"):
+        await publish_batch(outbox, fail_on_second, 2, 3)
+    assert seen == [event_id, second.id]
+    assert await publication_time(sessions, event_id) is None
+    assert await publication_time(sessions, second.id) is None
+
+    assert await publish_batch(outbox, AsyncMock(), 1, 3) == 1
+    assert await publication_time(sessions, event_id) is not None
+    assert await publication_time(sessions, second.id) is None
+
+
 async def test_second_poller_skips_locked_row(
-    sessions: Sessions, event_id: UUID
+    outbox: OutboxStorage, event_id: UUID
 ) -> None:
     selected, release = asyncio.Event(), asyncio.Event()
 
-    async def hold(event: OutboxRow) -> None:
+    async def hold(event: OutboxEvent) -> None:
         selected.set()
         await release.wait()
 
-    first = asyncio.create_task(publish_batch(sessions, hold, 1, 3))
+    first = asyncio.create_task(publish_batch(outbox, hold, 1, 3))
     try:
         await asyncio.wait_for(selected.wait(), 3)
         other = AsyncMock()
-        assert await publish_batch(sessions, other, 1, 3) == 0
+        assert await publish_batch(outbox, other, 1, 3) == 0
         other.assert_not_awaited()
     finally:
         release.set()
@@ -165,6 +202,7 @@ async def test_second_poller_skips_locked_row(
 
 async def test_worker_retries_disconnect_then_waits_when_idle(
     sessions: Sessions,
+    outbox: OutboxStorage,
     event_id: UUID,
     rabbit: RabbitPublisher,
     monkeypatch: pytest.MonkeyPatch,
@@ -179,7 +217,7 @@ async def test_worker_retries_disconnect_then_waits_when_idle(
     loop = asyncio.get_running_loop()
     real_publish = RabbitPublisher.publish
 
-    async def disconnect_once(publisher: RabbitPublisher, row: OutboxRow) -> None:
+    async def disconnect_once(publisher: RabbitPublisher, row: OutboxEvent) -> None:
         attempts.append(loop.time())
         if len(attempts) == 1:
             raise ConnectionError("simulated broker disconnect")
@@ -187,12 +225,12 @@ async def test_worker_retries_disconnect_then_waits_when_idle(
         await real_publish(publisher, row)
 
     async def observe_batch(
-        factory: Sessions,
-        publish: Callable[[OutboxRow], Awaitable[None]],
+        storage: OutboxStorage,
+        publish: Callable[[OutboxEvent], Awaitable[None]],
         batch_size: int,
         timeout: float,
     ) -> int:
-        count = await publish_batch(factory, publish, batch_size, timeout)
+        count = await publish_batch(storage, publish, batch_size, timeout)
         if count == 0:
             empty_polls.append(loop.time())
             if len(empty_polls) == 2:
@@ -202,7 +240,14 @@ async def test_worker_retries_disconnect_then_waits_when_idle(
     monkeypatch.setattr(RabbitPublisher, "publish", disconnect_once)
     monkeypatch.setattr(worker, "publish_batch", observe_batch)
     task = asyncio.create_task(
-        worker.poll_forever(sessions, os.environ["TEST_RABBITMQ_URL"], 1, 3, 0.1, 0.1)
+        worker.poll_forever(
+            outbox,
+            os.environ["TEST_RABBITMQ_URL"],
+            1,
+            3,
+            0.1,
+            0.1,
+        )
     )
     try:
         await asyncio.wait_for(finished.wait(), 6)

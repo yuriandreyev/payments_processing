@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from bootstrap.main import create_app
-from payments.infrastructure.storage.postgres import PaymentRow
+from payments.infrastructure.storage.payments import PaymentRow
 
 HEADERS = {"X-API-Key": "test-key", "Content-Type": "application/json"}
 URL = "/api/v1/payments"

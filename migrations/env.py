@@ -6,7 +6,7 @@ from sqlalchemy import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
-from payments.infrastructure.storage.postgres import Base
+from payments.infrastructure.storage import Base
 
 
 def run_migrations(connection: Connection) -> None:

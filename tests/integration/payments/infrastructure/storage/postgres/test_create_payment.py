@@ -13,8 +13,8 @@ from payments.application.use_cases.create_payment import CreatePayment
 from payments.domain.entities import OutboxEvent, Payment
 from payments.domain.enums import Currency, PaymentStatus
 from payments.domain.exceptions import IdempotencyConflict
-from payments.infrastructure.storage.postgres import (
-    OutboxRow,
+from payments.infrastructure.storage.outbox import OutboxRow
+from payments.infrastructure.storage.payments import (
     PaymentRow,
     PostgresPaymentStorage,
 )

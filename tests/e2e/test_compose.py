@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from payments.infrastructure.storage.postgres import OutboxRow
+from payments.infrastructure.storage.outbox import OutboxRow
 
 
 def test_compose_api_and_publisher() -> None:

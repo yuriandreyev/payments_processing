@@ -8,7 +8,8 @@ from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from payments.infrastructure.storage.postgres import OutboxRow, PaymentRow
+from payments.infrastructure.storage.outbox import OutboxRow
+from payments.infrastructure.storage.payments import PaymentRow
 
 pytestmark = pytest.mark.anyio
 

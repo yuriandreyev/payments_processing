@@ -1,7 +1,7 @@
 from faststream.rabbit import Channel, RabbitBroker, RabbitExchange, RabbitQueue
 from pamqp.commands import Basic
 
-from payments.infrastructure.storage.postgres import OutboxRow
+from payments.domain.entities import OutboxEvent
 
 EXCHANGE = RabbitExchange("payments", durable=True)
 QUEUE = RabbitQueue("payments.new", durable=True)
@@ -26,7 +26,7 @@ class RabbitPublisher:
         queue = await self.broker.declare_queue(QUEUE)
         await queue.bind(exchange, routing_key=QUEUE.name)
 
-    async def publish(self, event: OutboxRow) -> None:
+    async def publish(self, event: OutboxEvent) -> None:
         confirmation = await self.broker.publish(
             event.payload,
             exchange=EXCHANGE,

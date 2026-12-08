@@ -3,10 +3,12 @@ import logging
 import math
 import os
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from event_processor.outbox import publish_batch
 from event_processor.rabbit import RabbitPublisher
+from payments.application.ports.storage import OutboxStorage
+from payments.infrastructure.storage.outbox import PostgresOutboxStorage
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +21,7 @@ def seconds(name: str, default: str) -> float:
 
 
 async def poll_forever(
-    sessions: async_sessionmaker[AsyncSession],
+    storage: OutboxStorage,
     url: str,
     batch_size: int,
     timeout: float,
@@ -33,7 +35,7 @@ async def poll_forever(
                 await publisher.connect()
             while True:
                 count = await publish_batch(
-                    sessions, publisher.publish, batch_size, timeout
+                    storage, publisher.publish, batch_size, timeout
                 )
                 if not count:
                     await asyncio.sleep(idle)
@@ -59,7 +61,9 @@ async def run() -> None:
     engine = create_async_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
     sessions = async_sessionmaker(engine)
     try:
-        await poll_forever(sessions, url, batch_size, timeout, idle, backoff)
+        await poll_forever(
+            PostgresOutboxStorage(sessions), url, batch_size, timeout, idle, backoff
+        )
     finally:
         await engine.dispose()
 

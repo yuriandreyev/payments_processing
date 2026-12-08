@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from payments.application.use_cases.create_payment import CreatePayment
 from payments.application.use_cases.get_payment import GetPayment
 from payments.controller.web.payments import router
-from payments.infrastructure.storage.postgres import PostgresPaymentStorage
+from payments.infrastructure.storage.payments import PostgresPaymentStorage
 
 
 def create_app() -> FastAPI:
