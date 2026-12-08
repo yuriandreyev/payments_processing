@@ -26,6 +26,9 @@ class RabbitPublisher:
         queue = await self.broker.declare_queue(QUEUE)
         await queue.bind(exchange, routing_key=QUEUE.name)
 
+    async def close(self) -> None:
+        await self.broker.stop()
+
     async def publish(self, event: OutboxEvent) -> None:
         confirmation = await self.broker.publish(
             event.payload,

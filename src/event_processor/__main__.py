@@ -2,11 +2,14 @@ import asyncio
 import logging
 import math
 import os
+from collections.abc import Callable
+from functools import partial
 
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from event_processor.application.ports.broker import Broker
+from event_processor.infra.broker.rabbit import RabbitPublisher
 from event_processor.outbox import publish_batch
-from event_processor.rabbit import RabbitPublisher
 from payments.application.ports.storage import OutboxStorage
 from payments.infrastructure.storage.outbox import PostgresOutboxStorage
 
@@ -22,21 +25,19 @@ def seconds(name: str, default: str) -> float:
 
 async def poll_forever(
     storage: OutboxStorage,
-    url: str,
+    create_broker: Callable[[], Broker],
     batch_size: int,
     timeout: float,
     idle: float,
     backoff: float,
 ) -> None:
     while True:
-        publisher = RabbitPublisher(url, timeout)
+        broker = create_broker()
         try:
             async with asyncio.timeout(timeout):
-                await publisher.connect()
+                await broker.connect()
             while True:
-                count = await publish_batch(
-                    storage, publisher.publish, batch_size, timeout
-                )
+                count = await publish_batch(storage, broker, batch_size, timeout)
                 if not count:
                     await asyncio.sleep(idle)
         except Exception:
@@ -44,7 +45,7 @@ async def poll_forever(
         finally:
             try:
                 async with asyncio.timeout(timeout):
-                    await publisher.broker.stop()
+                    await broker.close()
             except Exception:
                 logger.exception("Could not close RabbitMQ connection")
         await asyncio.sleep(backoff)
@@ -62,7 +63,12 @@ async def run() -> None:
     sessions = async_sessionmaker(engine)
     try:
         await poll_forever(
-            PostgresOutboxStorage(sessions), url, batch_size, timeout, idle, backoff
+            PostgresOutboxStorage(sessions),
+            partial(RabbitPublisher, url, timeout),
+            batch_size,
+            timeout,
+            idle,
+            backoff,
         )
     finally:
         await engine.dispose()
