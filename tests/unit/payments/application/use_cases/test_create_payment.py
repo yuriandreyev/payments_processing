@@ -2,7 +2,7 @@ import asyncio
 from datetime import UTC
 from decimal import Decimal
 
-from payments.application.use_cases.create_payment import create_payment
+from payments.application.use_cases.create_payment import CreatePayment
 from payments.domain.entities import Payment
 from payments.domain.enums import Currency, PaymentStatus
 
@@ -17,9 +17,9 @@ class RecordingStorage:
 
 def test_create_payment_stores_and_returns_new_pending_payment() -> None:
     storage = RecordingStorage()
+    use_case = CreatePayment(storage)
     payment = asyncio.run(
-        create_payment(
-            storage,
+        use_case.execute(
             amount=Decimal("12.34"),
             currency=Currency.EUR,
             description="Order payment",
@@ -42,9 +42,9 @@ def test_create_payment_stores_and_returns_new_pending_payment() -> None:
 
 
 def test_create_payment_defaults_to_empty_metadata() -> None:
+    use_case = CreatePayment(RecordingStorage())
     payment = asyncio.run(
-        create_payment(
-            RecordingStorage(),
+        use_case.execute(
             amount=Decimal("1.00"),
             currency=Currency.USD,
             description="Order payment",

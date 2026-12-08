@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from payments.application.use_cases.create_payment import create_payment
+from payments.application.use_cases.create_payment import CreatePayment
 from payments.domain.enums import Currency, PaymentStatus
 from payments.infrastructure.storage.postgres import PaymentRow, PostgresPaymentStorage
 
@@ -50,8 +50,8 @@ async def payment_key(sessions: async_sessionmaker[AsyncSession]) -> AsyncIterat
 async def test_create_payment_commits_a_pending_row(
     sessions: async_sessionmaker[AsyncSession], payment_key: str
 ) -> None:
-    payment = await create_payment(
-        PostgresPaymentStorage(sessions),
+    use_case = CreatePayment(PostgresPaymentStorage(sessions))
+    payment = await use_case.execute(
         amount=Decimal("12.3456789"),
         currency=Currency.EUR,
         description="Order payment",
@@ -78,9 +78,9 @@ async def test_create_payment_commits_a_pending_row(
 async def test_create_payment_raises_integrity_error_for_duplicate_key(
     sessions: async_sessionmaker[AsyncSession], payment_key: str
 ) -> None:
+    use_case = CreatePayment(PostgresPaymentStorage(sessions))
     create_order_payment = partial(
-        create_payment,
-        PostgresPaymentStorage(sessions),
+        use_case.execute,
         amount=Decimal("10.00"),
         currency=Currency.EUR,
         description="Order payment",
