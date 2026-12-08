@@ -1,10 +1,12 @@
 import httpx
 
 from payments.domain.entities import Payment
+from payments.domain.exceptions import InvalidPaymentState
 
 
 async def send_webhook(client: httpx.AsyncClient, payment: Payment) -> None:
-    assert payment.processed_at is not None
+    if payment.processed_at is None:
+        raise InvalidPaymentState("Webhook delivery requires a processing timestamp")
     response = await client.post(
         payment.webhook_url,
         json={
