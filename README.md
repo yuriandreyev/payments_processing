@@ -1,5 +1,17 @@
 # Payments processing
 
+## Run the stack with Docker Compose
+
+Set `API_KEY` in your environment or project `.env`, then run:
+
+```sh
+docker compose up --build -d
+docker compose logs -f api publisher
+```
+
+The API listens on `127.0.0.1:8000` (override with `API_PORT`). A one-shot `migrate` service applies Alembic migrations before either application starts. The publisher also waits for RabbitMQ. Both applications use Compose service names and internal ports. Use `docker compose down` to stop the stack while keeping its volumes.
+
+
 ## Local PostgreSQL
 
 Start PostgreSQL with `make db-up`. The command waits for the database to accept connections. Stop it with `make db-down`. The Compose volume retains data between runs.
