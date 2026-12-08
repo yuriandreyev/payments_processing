@@ -11,8 +11,14 @@ class RecordingStorage:
     def __init__(self) -> None:
         self.payments: list[Payment] = []
 
-    async def add(self, payment: Payment) -> None:
+    async def try_add(self, payment: Payment) -> bool:
+        if await self.get_by_idempotency_key(payment.idempotency_key) is not None:
+            return False
         self.payments.append(payment)
+        return True
+
+    async def get_by_idempotency_key(self, key: str) -> Payment | None:
+        return next((p for p in self.payments if p.idempotency_key == key), None)
 
 
 def test_create_payment_stores_and_returns_new_pending_payment() -> None:

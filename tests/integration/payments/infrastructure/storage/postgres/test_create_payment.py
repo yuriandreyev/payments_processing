@@ -1,3 +1,4 @@
+import asyncio
 import os
 from collections.abc import AsyncIterator
 from decimal import Decimal
@@ -6,7 +7,6 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from payments.application.use_cases.create_payment import CreatePayment
@@ -75,7 +75,7 @@ async def test_create_payment_commits_a_pending_row(
     assert row.processed_at is None
 
 
-async def test_create_payment_raises_integrity_error_for_duplicate_key(
+async def test_create_payment_returns_original_payment_for_duplicate_key(
     sessions: async_sessionmaker[AsyncSession], payment_key: str
 ) -> None:
     use_case = CreatePayment(PostgresPaymentStorage(sessions))
@@ -87,7 +87,26 @@ async def test_create_payment_raises_integrity_error_for_duplicate_key(
         idempotency_key=payment_key,
         webhook_url="https://example.com/payments",
     )
-    await create_order_payment()
+    original = await create_order_payment()
 
-    with pytest.raises(IntegrityError):
-        await create_order_payment()
+    repeated = await create_order_payment(amount=Decimal("20.00"))
+
+    assert repeated == original
+
+
+async def test_concurrent_creates_return_the_same_payment(
+    sessions: async_sessionmaker[AsyncSession], payment_key: str
+) -> None:
+    use_case = CreatePayment(PostgresPaymentStorage(sessions))
+    create_order_payment = partial(
+        use_case.execute,
+        amount=Decimal("10.00"),
+        currency=Currency.EUR,
+        description="Order payment",
+        idempotency_key=payment_key,
+        webhook_url="https://example.com/payments",
+    )
+
+    first, second = await asyncio.gather(create_order_payment(), create_order_payment())
+
+    assert first == second
