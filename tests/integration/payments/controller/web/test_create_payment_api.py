@@ -36,6 +36,11 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://localhost/payments")
     app = create_app()
     app.state.create_payment = CreatePayment(MemoryStorage())
+
+    @app.get("/test-route")
+    async def test_route() -> dict[str, bool]:
+        return {"ok": True}
+
     with TestClient(app) as client:
         yield client
 
@@ -89,4 +94,31 @@ def test_requires_json(client: TestClient) -> None:
 
 @pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
 def test_documentation_disabled(client: TestClient, path: str) -> None:
-    assert client.get(path, headers=HEADERS).status_code == 404
+    assert (
+        client.get(
+            path, headers={**HEADERS, "Content-Type": "application/json"}
+        ).status_code
+        == 404
+    )
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({}, 401),
+        ({"X-API-Key": "wrong", "Content-Type": "text/plain"}, 401),
+        ({"X-API-Key": "test-key"}, 415),
+        ({"X-API-Key": "test-key", "Content-Type": "text/plain"}, 415),
+        (
+            {
+                "X-API-Key": "test-key",
+                "Content-Type": "application/json; charset=utf-8",
+            },
+            200,
+        ),
+    ],
+)
+def test_other_routes_inherit_request_requirements(
+    client: TestClient, headers: dict[str, str], expected: int
+) -> None:
+    assert client.get("/test-route", headers=headers).status_code == expected

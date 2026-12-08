@@ -31,23 +31,20 @@ def create_app() -> FastAPI:
     )
 
     @app.middleware("http")
-    async def authenticate(
+    async def validate_request(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         keys = request.headers.getlist("X-API-Key")
         if len(keys) != 1 or not compare_digest(keys[0].encode(), api_key):
             return JSONResponse({"detail": "Unauthorized"}, status_code=401)
-        if request.method == "POST" and request.url.path == "/api/v1/payments":
-            media_type = (
-                request.headers.get("Content-Type", "")
-                .partition(";")[0]
-                .strip()
-                .lower()
+        content_types = request.headers.getlist("Content-Type")
+        if (
+            len(content_types) != 1
+            or content_types[0].partition(";")[0].strip().lower() != "application/json"
+        ):
+            return JSONResponse(
+                {"detail": "Expected application/json"}, status_code=415
             )
-            if media_type != "application/json":
-                return JSONResponse(
-                    {"detail": "Expected application/json"}, status_code=415
-                )
         return await call_next(request)
 
     app.include_router(router)

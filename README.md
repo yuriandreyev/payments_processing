@@ -30,6 +30,8 @@ COMPOSE_PROJECT_NAME=payments-test make db-down
 
 The PostgreSQL integration test runs when `TEST_DATABASE_URL` is set.
 
+All API requests, including requests without a body, require a valid `X-API-Key` and `Content-Type: application/json`. Invalid credentials return HTTP 401. Authenticated requests with a missing or unsupported content type return HTTP 415.
+
 ## Create a payment
 
 Set `API_KEY` and `DATABASE_URL` in the server environment, apply the migration with `make migrate`, then start the API with `make run-api`. Interactive documentation and the OpenAPI schema are disabled.
