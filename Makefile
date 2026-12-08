@@ -23,7 +23,7 @@ run-api:
 	$(UV_RUN) uvicorn --app-dir src bootstrap.main:create_app --factory --host 127.0.0.1 --port 8000 --ws websockets --ws-max-size 16384 --ws-max-queue 4
 
 run-worker:
-	$(UV_RUN) python -m worker
+	PYTHONPATH=src $(UV_RUN) python -m event_processor
 
 infra-up:
 	docker compose up --wait postgres rabbitmq

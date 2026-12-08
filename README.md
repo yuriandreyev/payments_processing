@@ -51,3 +51,18 @@ A successful request returns HTTP 202 with `payment_id`, `status`, and `created_
 ## Get a payment
 
 Send `GET /api/v1/payments/{payment_id}` with `X-API-Key` and `Content-Type: application/json`. The response includes the payment details and timestamps. Amounts in payment responses and webhook payloads use decimal strings with two fractional digits, for example `"125.50"`. Unknown payment IDs return HTTP 404 and malformed UUIDs return HTTP 422.
+
+## Run the outbox publisher
+
+Start the development services with `make infra-up`. Set `DATABASE_URL` to the migrated payments database and `RABBITMQ_URL` to the broker URL (the default Compose credentials use `amqp://payments:local-rabbitmq-placeholder@127.0.0.1:5672/`). Run `make migrate`, then `make run-worker` to start the polling loop in the worker process.
+
+The worker publishes persistent JSON payloads to the durable direct exchange `payments` with routing key `payments.new`. The durable queue has the same name as the routing key. Each AMQP message carries the outbox UUID as its `message_id`. Delivery is at least once: if the database transaction fails after confirmation, the next attempt reuses that ID.
+
+| Environment variable | Default | Purpose |
+| --- | --- | --- |
+| `OUTBOX_BATCH_SIZE` | 5 | Rows locked per transaction, from 1 to 32 |
+| `OUTBOX_PUBLISH_TIMEOUT` | 5 | Broker I/O timeout in seconds per publish |
+| `OUTBOX_POLL_INTERVAL` | 1 | Seconds between empty polls |
+| `OUTBOX_RETRY_INTERVAL` | 3 | Seconds before reconnecting after failure |
+
+For publisher integration tests, point `TEST_DATABASE_URL` at the test database and `TEST_RABBITMQ_URL` at a dedicated test broker or virtual host with an empty `payments.new` queue.
